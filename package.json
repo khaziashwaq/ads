@@ -3,7 +3,21 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20.9" },
-  "scripts": { "dev": "next dev", "build": "next build", "start": "next start", "test": "node --test tests/*.test.js" },
-  "dependencies": { "next": "16.5.3", "react": "19.3.1", "react-dom": "19.3.1" }
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "node --test tests/*.test.js", "test:site": "playwright test", "launch-check": "node scripts/launch-check.js"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
 }

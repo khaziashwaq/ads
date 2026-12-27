@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEF, judge, LOG, negs, pack, parse, parseLog, SAMPLE } from '../lib/ads.js';
+import { blockable, DEF, judge, LOG, negs, pack, parse, parseLog, SAMPLE } from '../lib/ads.js';
 import { build, checkLog, fingerprint, SAMPLE_PRINT } from '../lib/report.js';
 import { judgePayment } from '../lib/dodo.js';
 
@@ -30,4 +30,47 @@ test('only a finished payment for this log unlocks the report', () => {
   const s = x => judgePayment({ ...p, ...x }, 'A', 'p')[0];
   assert.equal(s({}), 'ok'); assert.equal(s({ metadata: { log: 'B' } }), 'no'); assert.equal(s({ status: 'processing' }), 'wait');
   assert.equal(s({ status: 'failed' }), 'no'); assert.equal(s({ refund_status: 'full' }), 'no'); assert.equal(s({ product_cart: null }), 'no');
+});
+
+const log = (rows, head = 'Date & time,User,Campaign,Ad group,Changes', range = '"September 2, 2026 - November 30, 2026"') => `Change history report\n${range}\n${head}\n${rows.join('\n')}`;
+const counts = text => { const r = build(checkLog(pack(parseLog(text)).log)); return { neg: r.neg, ad: r.ad, facts: r.facts.join(' '), months: r.months }; };
+
+test('one log row with several changes counts for each kind of work', () => {
+  const r = counts(log(['"Nov 3, 2026, 9:00:00 AM",a@b.c,Main,,"2 negative keywords added\n1 responsive search ad created\n1 budget changed"', '"Nov 4, 2026, 9:00:00 AM",a@b.c,Main,,"3 keywords added, 1 ad paused"']));
+  assert.equal(r.neg, 1); assert.equal(r.ad, 2); assert.match(r.facts, /For keywords: 1\. For budgets or bids: 1\./);
+});
+test('words inside a change are not mistaken for other kinds of work', () => {
+  const r = counts(log(['"Nov 3, 2026, 9:00:00 AM",a@b.c,Main,,"Negative keywords added: free ads, budget, jobs"', '"Nov 4, 2026, 9:00:00 AM",a@b.c,Main,,"2 keywords added\ncheap ads\nlow budget dentist"']));
+  assert.equal(r.neg, 1); assert.equal(r.ad, 0); assert.match(r.facts, /For keywords: 1\. For budgets or bids: 0\./);
+});
+test('a log that does not say what changed is refused, not sold as “no work done”', () => {
+  assert.throws(() => parseLog(log(['"Nov 3, 2026, 9:00:00 AM",a@b.c,Main'], 'Date & time,User,Campaign')), /Changes/);
+});
+test('day/month order follows the dates chosen in the report', () => {
+  const l = pack(parseLog(log(['03/11/2026 14:00,a@b.c,M,,1 ad created']))).log;
+  assert.equal(l.range, true); assert.equal(new Date((l.from + l.rows[0][0]) * 864e5).toISOString().slice(0, 10), '2026-11-03');
+});
+test('the report has a month by month table', () => {
+  const m = build(pack(parseLog(LOG)).log).months;
+  assert.deepEqual(m.map(x => [x.name, x.days]), [['Sep 2026', 3], ['Oct 2026', 1], ['Nov 2026', 1]]);
+  assert.deepEqual(m[0].counts, [1, 1, 1, 1, 0]);
+});
+test('thousands and decimals are read the same way through a whole file', () => {
+  const r = parse('Search term;Clicks;Cost;Conversions\nx;1.234;1.234,50;1.000,00\ny;5;1.234;0,00').rows;
+  assert.deepEqual(r.map(x => [x.clicks, x.cost, x.conv]), [[1234, 1234.5, 1000], [5, 1234, 0]]);
+  const us = parse('Search term,Clicks,Cost,Conversions\nx,"1,234","1,234",0.00\ny,5,12.345,0.333').rows;
+  assert.deepEqual(us.map(x => [x.clicks, x.cost, x.conv]), [[1234, 1234, 0], [5, 12.345, 0.333]]);
+});
+test('junk words with punctuation still match', () => {
+  assert.deepEqual(judge(parse('Search term,Cost,Conversions\nhow to fix tap,10,0\ndo-it-yourself tap,9,0'), 'how-to, Do it yourself', '').map(r => r.k), ['junk', 'junk']);
+});
+test('the block list only holds keywords Google Ads accepts', () => {
+  const long = 'what is the best way to fix a leaking tap at home';
+  const r = [{ t: 'tap & sink, 50% off! (cheap)' }, { t: long }, { t: '???' }];
+  assert.equal(negs(r, r, 'exact'), '[tap & sink 50 off cheap]');
+  assert.deepEqual(r.map(blockable), [true, false, false]);
+});
+test('payment fingerprints never change, or old customers lose their report', () => {
+  // If this fails, you changed how change logs are read. Reports already paid for would stop opening.
+  assert.equal(SAMPLE_PRINT, '76b842547fdc1059ff061982552a73bf822f328fda23e424549de6e0d08204ee');
 });
